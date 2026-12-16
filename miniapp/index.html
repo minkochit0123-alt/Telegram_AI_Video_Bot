@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#101014">
+<title>My Video AI - AI Studio</title>
+<link rel="stylesheet" href="style.css">
+<script>
+if (window.location.search.includes("tgWebAppData=") ||
+    window.location.hash.includes("tgWebAppData=")) {
+  const script = document.createElement("script");
+  script.src = "https://telegram.org/js/telegram-web-app.js";
+  document.head.appendChild(script);
+}
+</script>
+</head>
+<body>
+
+<header class="header">
+  <div class="logo">🎬 MY VIDEO <span>AI</span></div>
+  <div class="credit">✨ <span id="credits">10</span> Credits</div>
+</header>
+
+<main>
+
+<section class="hero">
+  <p class="eyebrow">WELCOME TO YOUR AI STUDIO</p>
+  <h1>Create Amazing<br><span>AI Videos</span></h1>
+  <p class="subtitle">Turn your imagination into stunning videos.</p>
+</section>
+
+<section class="tools">
+  <h2>AI Creation Tools</h2>
+
+  <div class="tool-card image-tool" id="image-tool">
+    <div class="tool-icon">🖼️</div>
+    <div>
+      <h3>Image to Video</h3>
+      <p>Animate your photos with AI</p>
+    </div>
+    <span>›</span>
+  </div>
+
+  <div class="tool-card text-tool" id="text-tool">
+    <div class="tool-icon">✨</div>
+    <div>
+      <h3>Text to Video</h3>
+      <p>Create videos from your prompts</p>
+    </div>
+    <span>›</span>
+  </div>
+
+  <div class="tool-card outfit-tool" id="outfit-tool">
+    <div class="tool-icon">👗</div>
+    <div>
+      <h3>AI Outfit Changer</h3>
+      <p>Explore new fashion styles</p>
+    </div>
+    <span>›</span>
+  </div>
+</section>
+
+<section class="categories">
+  <h2>Video Categories</h2>
+  <div id="categories" class="category-list"></div>
+</section>
+
+<section class="gallery-section">
+  <div class="section-heading">
+    <h2>Explore Templates</h2>
+    <span id="template-count">50 Styles</span>
+  </div>
+  <div id="gallery" class="gallery"></div>
+</section>
+
+<section id="upload-section" class="upload-section">
+  <h2>Your Portrait</h2>
+  <p>Select a template first, then upload your photo.</p>
+  <input id="photo" type="file" accept="image/*">
+  <button id="generate" disabled>Choose a Template First</button>
+  <p id="status"></p>
+</section>
+
+<section class="extra-section">
+  <h2>Your Workspace</h2>
+  <div class="workspace-grid">
+    <div class="workspace-card" id="history-tool">
+      <span>🎞️</span>
+      <h3>My History</h3>
+      <p>Previous creations</p>
+    </div>
+    <div class="workspace-card" id="balance-tool">
+      <span>💎</span>
+      <h3>My Credits</h3>
+      <p>Check your balance</p>
+    </div>
+    <div class="workspace-card" id="profile-tool">
+      <span>👤</span>
+      <h3>My Profile</h3>
+      <p>Account information</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<nav class="bottom-nav">
+  <a href="#top">🏠<small>Home</small></a>
+  <a href="#categories">🎨<small>Templates</small></a>
+  <a href="#upload-section">✨<small>Create</small></a>
+  <a href="#history-tool">🎞️<small>History</small></a>
+  <a href="#profile-tool">👤<small>Profile</small></a>
+</nav>
+
+<script src="app.js"></script>
+</body>
+</html>
