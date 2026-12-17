@@ -1,0 +1,5 @@
+python-telegram-bot
+python-dotenv
+aiohttp
+requests
+psycopg[binary]>=3.2,<4
