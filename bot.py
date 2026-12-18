@@ -1,5 +1,6 @@
 import asyncio
 from video_api import generate_video, generate_text_video
+from image_prompt import generate_image_prompt
 
 
 
@@ -121,6 +122,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         keyboard = [
             [InlineKeyboardButton("Text to Video", callback_data="text_video")],
             [InlineKeyboardButton("Image to Video", callback_data="image_video")],
+            [InlineKeyboardButton("✨ AI Image → Prompt → Video", callback_data="ai_image_video")],
             [InlineKeyboardButton("🎬 My Movie Face Swap", callback_data="movie_swap")]
         ]
         await update.message.reply_text(
@@ -363,6 +365,19 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         await show_categories(query.message)
 
+    elif data == "ai_image_video":
+        context.user_data["waiting_ai_image"] = True
+        context.user_data["waiting_image"] = False
+        context.user_data["waiting_text_prompt"] = False
+        context.user_data.pop("ai_video_prompt", None)
+        context.user_data.pop("ai_uploaded_image", None)
+
+        await query.message.reply_text(
+            "AI IMAGE → PROMPT → VIDEO\n\n"
+            "Please upload your image.\n"
+            "I will analyze it and create an English video prompt."
+        )
+
     elif data == "image_video":
         context.user_data["waiting_image"] = True
         await query.message.reply_text("Please send your photo.")
@@ -442,6 +457,136 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Your portrait and template are ready.",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
+
+    elif data == "ai_prompt_cancel":
+        context.user_data["waiting_ai_prompt_edit"] = False
+        context.user_data["waiting_ai_image"] = False
+        context.user_data.pop("ai_video_prompt", None)
+        context.user_data.pop("ai_uploaded_image", None)
+
+        await query.message.reply_text(
+            "AI Image-to-Video cancelled. No credits were deducted."
+        )
+
+    elif data == "ai_prompt_generate":
+        photo = context.user_data.get("ai_uploaded_image")
+        prompt = context.user_data.get("ai_video_prompt")
+
+        if not photo or not os.path.isfile(photo) or not prompt:
+            await query.message.reply_text(
+                "Image or prompt is missing. Please start again."
+            )
+            return
+
+        user_id = update.effective_user.id
+
+        if get_balance(user_id) < 1:
+            await query.message.reply_text(
+                "Not enough credits. You need 1 credit."
+            )
+            return
+
+        if not spend_credit(user_id, "AI Image Prompt-to-Video"):
+            await query.message.reply_text("Not enough credits.")
+            return
+
+        context.user_data["waiting_ai_prompt_edit"] = False
+        status_message = await query.message.reply_text(
+            "WAN 2.2 is generating your AI video. Please wait..."
+        )
+
+        credit_charged = True
+
+        try:
+            result = await asyncio.to_thread(
+                generate_video, photo, prompt
+            )
+
+            if not result.get("success"):
+                refund_credit(user_id, "AI Image-to-Video generation failed")
+                credit_charged = False
+
+                error_text = str(result.get("error", "Unknown error"))
+
+                save_job(
+                    user_id,
+                    "AI IMAGE: " + prompt[:180],
+                    status="wan_failed"
+                )
+
+                if any(code in error_text for code in (
+                    "exceeded your free ZeroGPU quota",
+                    "FREE_ZERO_GPU_QUOTA_EXHAUSTED",
+                    "FREE_ZERO_GPU_RUNS_EXHAUSTED"
+                )):
+                    message = (
+                        "FREE VIDEO QUOTA USED UP\\n\\n"
+                        "Please try again after the provider quota resets.\\n"
+                        "No credits were deducted."
+                    )
+                else:
+                    message = (
+                        "Video generation failed.\\n"
+                        f"Reason: {error_text[:300]}\\n"
+                        "No credits were deducted."
+                    )
+
+                await status_message.edit_text(message)
+                return
+
+            video_path = result.get("video_path")
+
+            if not video_path or not os.path.isfile(video_path):
+                refund_credit(user_id, "AI Image-to-Video output missing")
+                credit_charged = False
+
+                save_job(
+                    user_id,
+                    "AI IMAGE: " + prompt[:180],
+                    status="wan_failed"
+                )
+
+                await status_message.edit_text(
+                    "Video file was not found. No credits were deducted."
+                )
+                return
+
+            save_job(
+                user_id,
+                "AI IMAGE: " + prompt[:180],
+                status="wan_success"
+            )
+
+            await status_message.edit_text(
+                "Video generated successfully! Sending your video..."
+            )
+
+            with open(video_path, "rb") as video_file:
+                await query.message.reply_video(
+                    video=video_file,
+                    caption=(
+                        "My Video AI | AI Image-to-Video\\n"
+                        "Generated with Wan 2.2.\\n"
+                        f"1 credit used. Remaining credits: {get_balance(user_id)}"
+                    )
+                )
+
+        except Exception:
+            if credit_charged:
+                refund_credit(user_id, "AI Image-to-Video generation failed")
+
+            logging.exception("AI Image-to-Video error")
+
+            save_job(
+                user_id,
+                "AI IMAGE: " + prompt[:180],
+                status="wan_failed"
+            )
+
+            await status_message.edit_text(
+                "Something went wrong.\\n"
+                "No credits were deducted."
+            )
 
     elif data == "run_demo":
         template = context.user_data.get("selected_template")
@@ -610,6 +755,74 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    if context.user_data.get("waiting_ai_image"):
+        photo = update.message.photo[-1]
+        file = await context.bot.get_file(photo.file_id)
+
+        filename = f"{update.effective_user.id}_ai_{photo.file_unique_id}.jpg"
+        path = os.path.join(UPLOAD_DIR, filename)
+
+        await file.download_to_drive(path)
+
+        if not check_image_size(path):
+            os.remove(path)
+            await update.message.reply_text(
+                "Image is invalid or too large! Maximum size is 20 MB."
+            )
+            return
+
+        status_message = await update.message.reply_text(
+            "Analyzing your image with AI. Please wait..."
+        )
+
+        try:
+            result = await asyncio.to_thread(
+                generate_image_prompt, path
+            )
+
+            if not result.get("success"):
+                await status_message.edit_text(
+                    "Image analysis failed. Please try another image.\n"
+                    f"Reason: {result.get('error', 'Unknown error')}"
+                )
+                return
+
+            prompt = result["prompt"]
+            context.user_data["ai_uploaded_image"] = path
+            context.user_data["ai_video_prompt"] = prompt
+            context.user_data["waiting_ai_image"] = False
+            context.user_data["waiting_ai_prompt_edit"] = True
+
+            keyboard = [[
+                InlineKeyboardButton(
+                    "Generate Video",
+                    callback_data="ai_prompt_generate"
+                ),
+                InlineKeyboardButton(
+                    "Cancel",
+                    callback_data="ai_prompt_cancel"
+                )
+            ]]
+
+            await status_message.edit_text(
+                "IMAGE ANALYSIS COMPLETE\n\n"
+                f"Image description: {result['caption']}\n\n"
+                "ENGLISH VIDEO PROMPT:\n\n"
+                f"{prompt}\n\n"
+                "You can send an edited prompt as a text message, "
+                "or press Generate Video.",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+
+        except Exception as e:
+            logging.exception("AI image analysis failed")
+            await status_message.edit_text(
+                "AI image analysis failed. Please try again.\n"
+                f"Error: {str(e)[:300]}"
+            )
+
+        return
+
     if not context.user_data.get("waiting_image"):
         await update.message.reply_text(
             "Please select Image to Video first using /start."
@@ -648,6 +861,40 @@ async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def text_prompt_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if context.user_data.get("waiting_ai_prompt_edit"):
+        prompt = (update.message.text or "").strip()
+
+        if not prompt:
+            await update.message.reply_text("Please send a valid prompt.")
+            return
+
+        if len(prompt) > 1000:
+            await update.message.reply_text(
+                "Prompt is too long. Maximum 1000 characters."
+            )
+            return
+
+        context.user_data["ai_video_prompt"] = prompt
+
+        keyboard = [[
+            InlineKeyboardButton(
+                "Generate Video",
+                callback_data="ai_prompt_generate"
+            ),
+            InlineKeyboardButton(
+                "Cancel",
+                callback_data="ai_prompt_cancel"
+            )
+        ]]
+
+        await update.message.reply_text(
+            "UPDATED VIDEO PROMPT:\\n\\n"
+            f"{prompt}\\n\\n"
+            "Press Generate Video or send another edit.",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+        return
+
     if not context.user_data.get("waiting_text_prompt"):
         return
 

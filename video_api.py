@@ -1,4 +1,6 @@
 import os
+import threading
+import time
 import shutil
 import requests
 from huggingface_hub import HfFolder
@@ -6,6 +8,19 @@ from gradio_client import Client, handle_file
 
 SPACE_ID = "zerogpu-aoti/wan2-2-fp8da-aoti-faster"
 OUTPUT_DIR = "outputs"
+
+_wan_client = None
+_wan_lock = threading.Lock()
+
+def get_wan_client():
+    global _wan_client
+    if _wan_client is None:
+        with _wan_lock:
+            if _wan_client is None:
+                print("[WAN] Connecting to Space...", flush=True)
+                _wan_client = Client(SPACE_ID)
+                print("[WAN] Client ready.", flush=True)
+    return _wan_client
 
 def get_zero_gpu_quota():
     token = HfFolder.get_token()
@@ -54,7 +69,17 @@ def generate_video(image_path, prompt):
             return {"success": False, "error": "FREE_ZERO_GPU_RUNS_EXHAUSTED"}
 
     try:
-        client = Client(SPACE_ID)
+        started = time.perf_counter()
+        print("[WAN] Connecting to Hugging Face Space...", flush=True)
+
+        client = get_wan_client()
+        print(
+            f"[WAN] Connected in {time.perf_counter() - started:.1f}s",
+            flush=True
+        )
+
+        predict_started = time.perf_counter()
+        print("[WAN] Video generation started. Waiting for result...", flush=True)
 
         result = client.predict(
             input_image=handle_file(image_path),
@@ -67,6 +92,11 @@ def generate_video(image_path, prompt):
             seed=42,
             randomize_seed=True,
             api_name="/generate_video"
+        )
+
+        print(
+            f"[WAN] Generation returned in {time.perf_counter() - predict_started:.1f}s",
+            flush=True
         )
 
         generated_path = result[0]
